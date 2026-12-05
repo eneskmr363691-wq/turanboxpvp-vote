@@ -9,11 +9,12 @@ const RCON_PASS = "TuranBoxRcon9921";
 const SERVER_DOMAIN = "turan.mcsh.gg";
 const PORT = process.env.PORT || 8192;
 
-// Guvenli Oturum ve Kullanici Veritabani
-const kullanicilar = new Map();
-const oturumlar = new Map();
+// Guvenli Oturum ve Hafiza Veritabani
+const kullanicilar = new Map(); // lowercase_nick -> { nick, sifre, email, sonOy }
+const oturumlar = new Map();    // token -> exact_nick
 const BEKLEME_SURESI = 24 * 60 * 60 * 1000;
 
+// RCON Komut Gonderici (Yanit Okumali)
 function sendRconCommand(command) {
     return new Promise((resolve) => {
         const client = new net.Socket();
@@ -31,8 +32,8 @@ function sendRconCommand(command) {
                 resolve(resp);
             }
         });
-        client.on('error', () => resolve(""));
-        client.on('timeout', () => { client.destroy(); resolve(""); });
+        client.on('error', () => resolve("ERROR"));
+        client.on('timeout', () => { client.destroy(); resolve("TIMEOUT"); });
     });
 }
 
@@ -48,22 +49,23 @@ function createPacket(id, type, body) {
     return buf;
 }
 
-// Canli Oyuncu Sayisi ve Aktif Isimler
+// Canli Oyuncu Sayisi ve Listesi
 let canliOyuncuSayisi = 0;
-let aktifOyuncuListesi = [];
-async function guncelleSunucuDurumu() {
+let aktifOyuncular = [];
+async function guncelleDurum() {
     const res = await sendRconCommand("list");
     const match = res.match(/There are (\d+)/);
     if (match) canliOyuncuSayisi = parseInt(match[1]);
     const parts = res.split(':');
     if (parts[1]) {
-        aktifOyuncuListesi = parts[1].split(',').map(s => s.trim()).filter(Boolean);
+        aktifOyuncular = parts[1].split(',').map(s => s.trim()).filter(Boolean);
     }
 }
-setInterval(guncelleSunucuDurumu, 15000);
-guncelleSunucuDurumu();
+setInterval(guncelleDurum, 20000);
+guncelleDurum();
 
-function renderHTML(kullanici = null, bildirim = null, aktifSekme = 'ana') {
+// SEKMELI, ANIMASYONLU VE KULLANICI KORUMALI WEB ARAYUZU
+function renderHTML(kullanici = null, bildirim = null, aktifSekme = "anasayfa") {
     const uData = kullanici ? kullanicilar.get(kullanici.toLowerCase()) : null;
 
     return `<!DOCTYPE html>
@@ -71,7 +73,7 @@ function renderHTML(kullanici = null, bildirim = null, aktifSekme = 'ana') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TuranBoxPvP | Resmi Portal & Güvenli Market</title>
+    <title>TuranBoxPvP | Resmi Portal & Market</title>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -85,316 +87,307 @@ function renderHTML(kullanici = null, bildirim = null, aktifSekme = 'ana') {
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Outfit', sans-serif; }
         body { background: var(--dark); color: #fff; min-height: 100vh; overflow-x: hidden; position: relative; }
         #particles { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
-        
-        .ambient {
+        .glow-top {
             position: fixed; width: 750px; height: 750px; border-radius: 50%;
             background: radial-gradient(circle, rgba(245, 158, 11, 0.16) 0%, transparent 70%);
-            top: -250px; left: 50%; transform: translateX(-50%); z-index: -2;
-            animation: breathe 6s infinite alternate ease-in-out;
+            top: -280px; left: 50%; transform: translateX(-50%); z-index: -2;
+            animation: pulseBg 6s infinite alternate ease-in-out;
         }
-        @keyframes breathe { 0% { transform: translateX(-50%) scale(0.9); opacity: 0.6; } 100% { transform: translateX(-50%) scale(1.15); opacity: 1; } }
-        @keyframes popIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes floatHero { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-10px); } }
+        @keyframes pulseBg { 0% { transform: translateX(-50%) scale(0.9); opacity: 0.5; } 100% { transform: translateX(-50%) scale(1.15); opacity: 1; } }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes floatSkin { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-12px); } }
 
-        /* UST MENU */
+        /* UST NAVBAR & SEKMELER */
         nav {
             display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 15px;
-            padding: 16px 6%; background: rgba(5, 8, 17, 0.92);
-            backdrop-filter: blur(15px); border-bottom: 1px solid var(--border);
+            padding: 16px 7%; background: rgba(5, 8, 17, 0.9);
+            backdrop-filter: blur(16px); border-bottom: 1px solid var(--border);
             position: sticky; top: 0; z-index: 100;
         }
         .brand { font-size: 26px; font-weight: 900; letter-spacing: 1.5px; color: #fff; text-decoration: none; }
         .brand span { color: var(--gold); text-shadow: 0 0 20px var(--gold-glow); }
-        
+
         .nav-tabs { display: flex; gap: 8px; background: rgba(255,255,255,0.04); padding: 6px; border-radius: 14px; border: 1px solid var(--border); }
         .nav-tab {
-            background: transparent; border: none; color: #94a3b8; padding: 10px 18px;
-            border-radius: 10px; font-weight: 800; font-size: 14px; cursor: pointer; transition: 0.3s;
+            padding: 10px 18px; border-radius: 10px; border: none; background: transparent;
+            color: #94a3b8; font-weight: 800; font-size: 14px; cursor: pointer; transition: 0.25s;
         }
-        .nav-tab:hover { color: #fff; background: rgba(255,255,255,0.05); }
-        .nav-tab.active { background: var(--gold); color: #000; box-shadow: 0 0 15px var(--gold-glow); }
+        .nav-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
+        .nav-tab.active { background: linear-gradient(135deg, #f59e0b, #d97706); color: #000; box-shadow: 0 4px 15px var(--gold-glow); }
 
-        .online-pill {
-            display: flex; align-items: center; gap: 8px;
+        .status-pill {
+            display: flex; align-items: center; gap: 10px;
             background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35);
             padding: 8px 16px; border-radius: 50px; font-size: 13px; font-weight: 800; color: #34d399;
         }
-        .pulse-dot { width: 9px; height: 9px; background: #10b981; border-radius: 50%; animation: ping 1.5s infinite; }
-        @keyframes ping { 0% { transform: scale(1); opacity: 1; } 70% { transform: scale(1.6); opacity: 0; } 100% { opacity: 0; } }
+        .dot { width: 9px; height: 9px; background: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: ping 1.5s infinite; }
+        @keyframes ping { 0% { transform: scale(1); opacity: 1; } 70% { transform: scale(1.7); opacity: 0; } 100% { opacity: 0; } }
 
-        .container { max-width: 1150px; margin: 30px auto 80px; padding: 0 20px; }
-        .section { display: none; animation: popIn 0.45s ease-out; }
-        .section.active { display: block; }
-
-        /* HERO */
-        .hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 30px; padding: 30px 0; }
-        .hero-left { flex: 1; min-width: 300px; }
-        .badge { display: inline-block; background: rgba(245, 158, 11, 0.15); color: var(--gold-light); border: 1px solid rgba(245, 158, 11, 0.4); padding: 6px 14px; border-radius: 50px; font-size: 12px; font-weight: 800; margin-bottom: 15px; }
-        .hero-left h1 { font-size: 50px; font-weight: 900; line-height: 1.08; margin-bottom: 15px; }
-        .hero-left h1 span { background: linear-gradient(90deg, #f59e0b, #fde047, #f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-        .hero-left p { color: #94a3b8; font-size: 17px; line-height: 1.6; margin-bottom: 25px; }
-        .ip-btn {
-            display: inline-flex; align-items: center; gap: 15px;
-            background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(15, 23, 42, 0.95));
-            border: 1.5px solid var(--gold); padding: 14px 26px; border-radius: 16px;
-            cursor: pointer; transition: 0.3s; box-shadow: 0 10px 30px rgba(245, 158, 11, 0.2);
-        }
-        .ip-btn:hover { transform: scale(1.03); box-shadow: 0 15px 40px rgba(245, 158, 11, 0.4); }
-        .ip-btn strong { font-size: 20px; color: var(--gold-light); letter-spacing: 1px; }
-        .ip-btn span { background: var(--gold); color: #000; padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 900; }
-        .hero-right { flex: 0.6; min-width: 240px; text-align: center; animation: floatHero 4s infinite ease-in-out; }
-        .hero-right img { max-height: 260px; filter: drop-shadow(0 20px 30px rgba(245, 158, 11, 0.3)); }
-
-        /* KARTLAR & MARKET */
-        .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; margin-top: 20px; }
-        .card {
-            background: var(--panel); backdrop-filter: blur(16px); border: 1px solid var(--border);
-            border-radius: 20px; padding: 28px; box-shadow: 0 20px 40px rgba(0,0,0,0.45);
-            transition: 0.3s; position: relative; overflow: hidden;
-        }
-        .card:hover { transform: translateY(-5px); border-color: rgba(245, 158, 11, 0.4); }
-        .card h3 { font-size: 21px; margin-bottom: 8px; color: #fff; }
-        .card p { color: #94a3b8; font-size: 14px; line-height: 1.5; margin-bottom: 18px; }
-        .price-tag { display: inline-block; background: rgba(245, 158, 11, 0.15); color: var(--gold-light); border: 1px solid rgba(245, 158, 11, 0.3); padding: 6px 12px; border-radius: 8px; font-weight: 800; font-size: 13px; margin-bottom: 16px; }
-
-        .btn {
-            width: 100%; padding: 14px; border: none; border-radius: 12px;
-            background: linear-gradient(90deg, #f59e0b, #d97706); color: #000;
-            font-size: 14px; font-weight: 900; cursor: pointer; transition: 0.3s; text-transform: uppercase;
-        }
-        .btn:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(245, 158, 11, 0.35); }
-        .btn-blue { background: linear-gradient(90deg, #3b82f6, #1d4ed8); color: #fff; }
-        .btn-red { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); margin-top: 10px; }
-
-        input {
-            width: 100%; padding: 14px 16px; margin-bottom: 14px; border-radius: 12px;
-            border: 1px solid rgba(255,255,255,0.12); background: rgba(5, 8, 17, 0.9);
-            color: #fff; font-size: 15px;
-        }
-        input:focus { outline: none; border-color: var(--gold); }
-
+        /* BILDIRIM */
         .toast {
-            max-width: 700px; margin: 0 auto 20px; padding: 16px 22px; border-radius: 14px;
-            text-align: center; font-weight: 700; font-size: 15px; animation: popIn 0.4s ease;
+            max-width: 750px; margin: 25px auto 0; padding: 16px 24px; border-radius: 14px;
+            text-align: center; font-weight: 700; font-size: 15px; animation: fadeUp 0.4s ease;
             background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399;
         }
         .toast.err { background: rgba(239, 68, 68, 0.15); border-color: #ef4444; color: #f87171; }
-        .lock-box { text-align: center; padding: 45px 20px; background: var(--panel); border-radius: 22px; border: 1px solid rgba(245, 158, 11, 0.3); }
-        .player-chip { display: inline-block; background: rgba(255,255,255,0.06); padding: 5px 12px; border-radius: 8px; font-size: 13px; margin: 4px; border: 1px solid var(--border); }
+
+        /* SEKME ICERIKLERI */
+        .tab-section { display: none; max-width: 1150px; margin: 35px auto 80px; padding: 0 20px; animation: fadeUp 0.5s ease; }
+        .tab-section.active { display: block; }
+
+        /* ANA SAYFA HERO */
+        .hero-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 40px; padding: 30px 0; }
+        .hero-info { flex: 1; min-width: 300px; }
+        .badge { display: inline-block; background: rgba(245, 158, 11, 0.15); color: var(--gold-light); border: 1px solid rgba(245, 158, 11, 0.4); padding: 6px 14px; border-radius: 50px; font-size: 12px; font-weight: 800; margin-bottom: 16px; }
+        .hero-info h1 { font-size: 52px; font-weight: 900; line-height: 1.08; margin-bottom: 16px; }
+        .hero-info h1 span { background: linear-gradient(90deg, #f59e0b, #fde047, #f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .hero-info p { color: #94a3b8; font-size: 17px; line-height: 1.6; margin-bottom: 28px; max-width: 540px; }
+        .ip-btn {
+            display: inline-flex; align-items: center; gap: 16px;
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(15, 23, 42, 0.95));
+            border: 1.5px solid var(--gold); padding: 15px 28px; border-radius: 16px; cursor: pointer; transition: 0.3s;
+        }
+        .ip-btn:hover { transform: scale(1.03); box-shadow: 0 10px 30px var(--gold-glow); }
+        .ip-btn strong { font-size: 21px; color: var(--gold-light); letter-spacing: 1px; }
+        .ip-btn span { background: var(--gold); color: #000; padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 900; }
+        .hero-skin { flex: 0.6; min-width: 240px; text-align: center; animation: floatSkin 4s infinite ease-in-out; }
+        .hero-skin img { max-height: 280px; filter: drop-shadow(0 20px 30px rgba(245, 158, 11, 0.35)); }
+
+        /* MARKET KARTLARI */
+        .market-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px; margin-top: 25px; }
+        .item-card {
+            background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 26px;
+            text-align: center; transition: 0.3s; position: relative; overflow: hidden;
+        }
+        .item-card:hover { transform: translateY(-6px); border-color: var(--gold); box-shadow: 0 15px 35px rgba(245, 158, 11, 0.2); }
+        .item-icon { font-size: 46px; margin-bottom: 12px; display: block; }
+        .item-title { font-size: 20px; font-weight: 900; color: #fff; margin-bottom: 6px; }
+        .item-desc { font-size: 13px; color: #94a3b8; margin-bottom: 16px; min-height: 36px; }
+        .price-tag { display: inline-block; background: rgba(245, 158, 11, 0.15); color: var(--gold-light); border: 1px solid rgba(245, 158, 11, 0.35); padding: 6px 14px; border-radius: 10px; font-size: 13px; font-weight: 800; margin-bottom: 18px; }
+
+        /* KART VE FORM */
+        .card { background: var(--panel); backdrop-filter: blur(18px); border: 1px solid var(--border); border-radius: 22px; padding: 34px; max-width: 520px; margin: 0 auto; box-shadow: 0 25px 50px rgba(0,0,0,0.5); }
+        input { width: 100%; padding: 15px 18px; margin-bottom: 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(5, 8, 17, 0.9); color: #fff; font-size: 15px; }
+        input:focus { outline: none; border-color: var(--gold); }
+        .btn { width: 100%; padding: 14px; border: none; border-radius: 12px; background: linear-gradient(90deg, #f59e0b, #d97706); color: #000; font-size: 14px; font-weight: 900; cursor: pointer; transition: 0.3s; text-transform: uppercase; letter-spacing: 0.5px; }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 10px 25px var(--gold-glow); }
+        .btn-blue { background: linear-gradient(90deg, #3b82f6, #1d4ed8); color: #fff; }
+        .btn-red { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); margin-top: 10px; }
+
+        .lock-box { text-align: center; padding: 50px 20px; background: var(--panel); border-radius: 22px; border: 1px solid rgba(239, 68, 68, 0.3); max-width: 550px; margin: 20px auto; }
+        .sub-tabs { display: flex; gap: 10px; margin-bottom: 20px; background: rgba(0,0,0,0.4); padding: 6px; border-radius: 12px; }
+        .s-btn { flex: 1; padding: 10px; border: none; background: transparent; color: #94a3b8; border-radius: 8px; cursor: pointer; font-weight: 700; }
+        .s-btn.active { background: var(--gold); color: #000; }
     </style>
 </head>
 <body>
     <canvas id="particles"></canvas>
-    <div class="ambient"></div>
+    <div class="glow-top"></div>
 
     <nav>
-        <a href="/" class="brand">TURAN<span>BOXPVP</span></a>
+        <a href="#" onclick="openTab('anasayfa')" class="brand">TURAN<span>BOXPVP</span></a>
         <div class="nav-tabs">
-            <button class="nav-tab ${aktifSekme === 'ana' ? 'active' : ''}" onclick="acSekme('ana', this)">🏠 Ana Sayfa</button>
-            <button class="nav-tab ${aktifSekme === 'market' ? 'active' : ''}" onclick="acSekme('market', this)">🛒 Site Market</button>
-            <button class="nav-tab ${aktifSekme === 'vote' ? 'active' : ''}" onclick="acSekme('vote', this)">🎁 Günlük Oy</button>
-            <button class="nav-tab ${aktifSekme === 'hesap' ? 'active' : ''}" onclick="acSekme('hesap', this)">
-                ${kullanici ? `👤 ${kullanici}` : '🔐 Giriş / Kayıt'}
-            </button>
+            <button class="nav-tab ${aktifSekme === 'anasayfa' ? 'active' : ''}" id="btn-anasayfa" onclick="openTab('anasayfa')">🏠 Ana Sayfa</button>
+            <button class="nav-tab ${aktifSekme === 'market' ? 'active' : ''}" id="btn-market" onclick="openTab('market')">🛒 Site Market</button>
+            <button class="nav-tab ${aktifSekme === 'oy' ? 'active' : ''}" id="btn-oy" onclick="openTab('oy')">🎁 Günlük Oy</button>
+            <button class="nav-tab ${aktifSekme === 'hesap' ? 'active' : ''}" id="btn-hesap" onclick="openTab('hesap')">${kullanici ? `👤 ${kullanici}` : '🔐 Giriş / Kayıt'}</button>
         </div>
-        <div class="online-pill">
-            <div class="pulse-dot"></div>
+        <div class="status-pill">
+            <div class="dot"></div>
             <span>AKTİF: ${canliOyuncuSayisi} / 20</span>
         </div>
     </nav>
 
-    <div class="container">
-        ${bildirim ? `<div class="toast ${bildirim.tip === 'hata' ? 'err' : ''}">${bildirim.mesaj}</div>` : ''}
+    ${bildirim ? `<div class="toast ${bildirim.tip === 'hata' ? 'err' : ''}">${bildirim.mesaj}</div>` : ''}
 
-        <!-- SEKME 1: ANA SAYFA -->
-        <div id="sec-ana" class="section ${aktifSekme === 'ana' ? 'active' : ''}">
-            <div class="hero">
-                <div class="hero-left">
-                    <div class="badge">⚡ %100 EMEK & P2W KARŞITI BOXPVP</div>
-                    <h1>KAZ, SAVAŞ VE<br><span>ZİRVEYE HÜKMET!</span></h1>
-                    <p>Envanterindeki paralarla siteden VIP ve özel kazmalar al, günlük oyunu verip Vote Kasası aç ve saatlik KOTH savaşlarında rakiplerini ez!</p>
-                    <div class="ip-btn" onclick="copyIP()">
-                        <strong>${SERVER_DOMAIN}</strong>
-                        <span id="copyLbl">IP KOPYALA</span>
-                    </div>
-                </div>
-                <div class="hero-right">
-                    <img src="https://mc-heads.net/body/${kullanici || 'enes3636'}/right" alt="Karakter">
+    <!-- 1. SEKME: ANA SAYFA -->
+    <div id="sec-anasayfa" class="tab-section ${aktifSekme === 'anasayfa' ? 'active' : ''}">
+        <div class="hero-box">
+            <div class="hero-info">
+                <div class="badge">⚡ 1.19 - 1.21 P2W OLMAYAN EMEK BOXPVP</div>
+                <h1>KAZ, SAVAŞ VE<br><span>ZİRVEYE HÜKMET!</span></h1>
+                <p>Oyun içinde kazandığın <b>Seviye 1, 2 ve 3 Paralar</b> ile sitedeki marketten VIP, özel kazmalar ve kasa anahtarları alabilirsin. Parası olan değil, bileği güçlü olan kazanır!</p>
+                <div class="ip-btn" onclick="copyIP()">
+                    <strong>${SERVER_DOMAIN}</strong>
+                    <span id="copyTxt">IP KOPYALA</span>
                 </div>
             </div>
-
-            <div class="grid-3">
-                <div class="card">
-                    <h3>🛡️ Hesap Güvenliği</h3>
-                    <p>Başkalarının senin adını yazıp ödül veya eşya çekmesini önlemek için tüm işlemler sadece giriş yaptığın hesaba özeldir.</p>
-                </div>
-                <div class="card">
-                    <h3>💎 Envanter Marketi</h3>
-                    <p>Oyunda kazandığın Seviye 1, 2 ve 3 paralar envanterindeyken siteden tek tıkla 7 Günlük VIP veya Ejderha Kazması alabilirsin.</p>
-                </div>
-                <div class="card">
-                    <h3>🟢 Çevrimiçi Oyuncular (${canliOyuncuSayisi})</h3>
-                    <p>${aktifOyuncuListesi.length > 0 ? aktifOyuncuListesi.map(p => `<span class="player-chip">🟢 ${p}</span>`).join('') : 'Şu an sunucuda oyuncu bekleniyor...'}</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- SEKME 2: SITE MARKET (SADECE GIRIS YAPAN KENDI HESABINA ALABILIR) -->
-        <div id="sec-market" class="section ${aktifSekme === 'market' ? 'active' : ''}">
-            ${!kullanici ? `
-                <div class="lock-box">
-                    <h2 style="color:var(--gold-light); font-size:28px; margin-bottom:10px;">🔒 Güvenlik Koruması Aktif</h2>
-                    <p style="color:#94a3b8; max-width:500px; margin:0 auto 22px;">Başka oyuncuların senin hesabın üzerinden işlem yapmasını engellemek için önce <b>Giriş / Kayıt</b> sekmesinden kendi hesabına giriş yapmalısın.</p>
-                    <button class="btn" style="max-width:260px;" onclick="acSekme('hesap', document.querySelectorAll('.nav-tab')[3])">GİRİŞ YAP / HESAP EŞLEŞTİR</button>
-                </div>
-            ` : `
-                <div style="text-align:center; margin-bottom:25px;">
-                    <h2 style="font-size:32px; color:var(--gold-light);">🛒 Envanter Kontrollü Site Market</h2>
-                    <p style="color:#94a3b8;">Aktif Hesap: <b style="color:#fff;">${kullanici}</b> — Satın almak için oyunda aktif olmalı ve gerekli para envanterinde bulunmalıdır.</p>
-                </div>
-
-                <div class="grid-3">
-                    <div class="card">
-                        <h3>👑 7 Günlük VIP (Emek)</h3>
-                        <p>Özel VIP tagı, VIP kiti ve ayrıcalıklar doğrudan hesabına tanımlanır.</p>
-                        <div class="price-tag">💰 30 Stek (1920) Seviye 1 Para</div>
-                        <form method="POST" action="/satinal">
-                            <input type="hidden" name="urun" value="vip_s1">
-                            <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
-                        </form>
-                    </div>
-
-                    <div class="card">
-                        <h3>👑 7 Günlük VIP (Elit)</h3>
-                        <p>Yüksek kademe paralarını biriktiren oyuncular için hızlı VIP paketi.</p>
-                        <div class="price-tag">💰 30 Adet Seviye 3 Para</div>
-                        <form method="POST" action="/satinal">
-                            <input type="hidden" name="urun" value="vip_s3">
-                            <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
-                        </form>
-                    </div>
-
-                    <div class="card">
-                        <h3>⛏️ Turan Kazması</h3>
-                        <p>Verimlilik 6, Kırılmazlık 4, Servet 4 büyülü özel maden kazması.</p>
-                        <div class="price-tag">💰 15 Adet Seviye 2 Para</div>
-                        <form method="POST" action="/satinal">
-                            <input type="hidden" name="urun" value="kazma_turan">
-                            <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
-                        </form>
-                    </div>
-
-                    <div class="card">
-                        <h3>🔥 Ejderha Kazması</h3>
-                        <p>Verimlilik 8, Kırılmazlık 5, Servet 5 büyülü sunucunun en güçlü kazması.</p>
-                        <div class="price-tag">💰 10 Adet Seviye 3 Para</div>
-                        <form method="POST" action="/satinal">
-                            <input type="hidden" name="urun" value="kazma_ejder">
-                            <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
-                        </form>
-                    </div>
-
-                    <div class="card">
-                        <h3>🗝️ Turan Kasa Anahtarı</h3>
-                        <p>Spawn'daki Turan Kasasını açarak nadir eşyalar ve Seviye 2 para kazan.</p>
-                        <div class="price-tag">💰 64 Adet Seviye 1 Para</div>
-                        <form method="POST" action="/satinal">
-                            <input type="hidden" name="urun" value="anahtar_turan">
-                            <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
-                        </form>
-                    </div>
-                </div>
-            `}
-        </div>
-
-        <!-- SEKME 3: GUNLUK OY (SADECE GIRIS YAPAN KENDI HESABINA ALABILIR) -->
-        <div id="sec-vote" class="section ${aktifSekme === 'vote' ? 'active' : ''}">
-            ${!kullanici ? `
-                <div class="lock-box">
-                    <h2 style="color:var(--gold-light); font-size:28px; margin-bottom:10px;">🔒 Oy Vermek İçin Giriş Yap</h2>
-                    <p style="color:#94a3b8; max-width:500px; margin:0 auto 22px;">Kimsenin başkasının adına oy kullanıp hak yememesi için sadece giriş yaptığın hesaba ödül gönderilir.</p>
-                    <button class="btn" style="max-width:260px;" onclick="acSekme('hesap', document.querySelectorAll('.nav-tab')[3])">GİRİŞ YAP</button>
-                </div>
-            ` : `
-                <div class="card" style="max-width:540px; margin:0 auto; text-align:center;">
-                    <h2>🎁 Günlük Vote Ödülü</h2>
-                    <p>Giriş Yapılan Hesap: <b style="color:var(--gold-light);">${kullanici}</b><br>Butona bastığında <b>1x Vote Kasa Anahtarı + 10x Seviye 1 Para</b> anında envanterine gelir!</p>
-                    <form method="POST" action="/oyver">
-                        <button type="submit" class="btn">OY VER VE ÖDÜLÜ HESABIMA GÖNDER</button>
-                    </form>
-                </div>
-            `}
-        </div>
-
-        <!-- SEKME 4: GIRIS / KAYIT / SIFRE DEGISTIRME -->
-        <div id="sec-hesap" class="section ${aktifSekme === 'hesap' ? 'active' : ''}">
-            <div class="card" style="max-width:520px; margin:0 auto;">
-                ${!kullanici ? `
-                    <h2 style="text-align:center; margin-bottom:8px;">🔐 Oyuncu Hesap Doğrulama</h2>
-                    <p style="text-align:center; font-size:13px; color:#fbbf24; background:rgba(245,158,11,0.1); padding:10px; border-radius:10px; border:1px solid rgba(245,158,11,0.3);">
-                        💡 <b>İlk kez mi giriyorsun?</b> Oyunda <b>/sitekayit &lt;şifren&gt;</b> yazarak hesabını eşleştir veya aşağıdan <b>Kayıt Ol / Eşleştir</b> sekmesini kullan!
-                    </p>
-
-                    <div style="display:flex; gap:10px; margin-bottom:18px;">
-                        <button type="button" id="btnTabGiris" class="btn" onclick="formDegis('giris')">Giriş Yap</button>
-                        <button type="button" id="btnTabKayit" class="btn btn-blue" style="opacity:0.6;" onclick="formDegis('kayit')">Kayıt Ol / Eşleştir</button>
-                    </div>
-
-                    <form id="fGiris" method="POST" action="/giris">
-                        <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
-                        <input type="password" name="sifre" placeholder="Şifren" required>
-                        <button type="submit" class="btn">GÜVENLİ GİRİŞ YAP</button>
-                    </form>
-
-                    <form id="fKayit" method="POST" action="/kayit" style="display:none;">
-                        <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
-                        <input type="email" name="email" placeholder="E-Posta Adresin (İsteğe Bağlı)">
-                        <input type="password" name="sifre" placeholder="Şifre Belirle (Oyunda da geçerli olur)" required minlength="5">
-                        <button type="submit" class="btn btn-blue">HESABI OLUŞTUR VE EŞLEŞTİR</button>
-                    </form>
-                ` : `
-                    <div style="display:flex; align-items:center; gap:15px; margin-bottom:20px; background:rgba(0,0,0,0.4); padding:15px; border-radius:14px;">
-                        <img src="https://mc-heads.net/avatar/${kullanici}/80" style="width:60px; height:60px; border-radius:12px; border:2px solid var(--gold);">
-                        <div>
-                            <h3 style="color:var(--gold-light); margin:0;">${kullanici}</h3>
-                            <span style="font-size:13px; color:#94a3b8;">E-Posta: <b style="color:#fff;">${uData?.email || 'Eklenmemiş'}</b></span>
-                        </div>
-                    </div>
-
-                    <form method="POST" action="/guncelle">
-                        <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:5px;">E-POSTA EKLE / GÜNCELLE</label>
-                        <input type="email" name="email" placeholder="ornek@gmail.com" value="${uData?.email || ''}">
-                        <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:5px;">YENİ ŞİFRE (OYUNDAKİ AUTHME ŞİFREN DE DEĞİŞİR)</label>
-                        <input type="password" name="yenisifre" placeholder="Değiştirmek istemiyorsan boş bırak" minlength="5">
-                        <button type="submit" class="btn btn-blue">BİLGİLERİ GÜNCELLE</button>
-                    </form>
-                    <form method="POST" action="/cikis">
-                        <button type="submit" class="btn btn-red">GÜVENLİ ÇIKIŞ YAP</button>
-                    </form>
-                `}
+            <div class="hero-skin">
+                <img src="https://mc-heads.net/body/${kullanici || 'enes3636'}/right" alt="Karakter">
             </div>
         </div>
     </div>
 
+    <!-- 2. SEKME: ENVANTER KONTROLLU SITE MARKET (SADECE GIRIS YAPAN KENDI HESABINA ALIR) -->
+    <div id="sec-market" class="tab-section ${aktifSekme === 'market' ? 'active' : ''}">
+        ${!kullanici ? `
+            <div class="lock-box">
+                <div style="font-size:48px; margin-bottom:12px;">🔒</div>
+                <h2 style="margin-bottom:10px;">Market Kilitli!</h2>
+                <p style="color:#94a3b8; margin-bottom:22px;">Güvenlik nedeniyle sadece kendi hesabına giriş yapan oyuncular envanterindeki parayla alışveriş yapabilir. Başkasının adını yazma kapalıdır.</p>
+                <button class="btn" style="max-width:240px;" onclick="openTab('hesap')">GİRİŞ YAP / KAYIT OL</button>
+            </div>
+        ` : `
+            <div style="text-align:center; margin-bottom:10px;">
+                <h2 style="font-size:32px; font-weight:900;">🛒 ENVANTER MARKETİ (<span style="color:var(--gold-light);">${kullanici}</span>)</h2>
+                <p style="color:#94a3b8;">Satın al butonuna bastığında <b>oyunda aktif olman</b> ve envanterinde yeterli paranın bulunması gerekir.</p>
+            </div>
+            <div class="market-grid">
+                <div class="item-card">
+                    <span class="item-icon">👑</span>
+                    <div class="item-title">7 Günlük VIP (Seviye 1)</div>
+                    <div class="item-desc">Özel VIP kiti, renkli sohbet ve VIP kasası erişimi sağlar.</div>
+                    <div class="price-tag">30 Stek Seviye 1 Para (1920 Adet)</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="vip_s1">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+
+                <div class="item-card">
+                    <span class="item-icon">💎</span>
+                    <div class="item-title">7 Günlük VIP (Seviye 3)</div>
+                    <div class="item-desc">Yüksek seviye paralarla hızlı VIP üyelik aktifleştirir.</div>
+                    <div class="price-tag">30 Adet Seviye 3 Para</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="vip_s3">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+
+                <div class="item-card">
+                    <span class="item-icon">⛏️</span>
+                    <div class="item-title">Turan Kazması</div>
+                    <div class="item-desc">Verimlilik 6, Kırılmazlık 4, Servet 4 özel elmas kazma.</div>
+                    <div class="price-tag">15 Stek Seviye 1 Para (960 Adet)</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="kazma_turan">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+
+                <div class="item-card">
+                    <span class="item-icon">🔥</span>
+                    <div class="item-title">Ejderha Kazması</div>
+                    <div class="item-desc">Verimlilik 8, Kırılmazlık 6, Servet 6 efsanevi netherite kazma.</div>
+                    <div class="price-tag">20 Adet Seviye 2 Para</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="kazma_ejder">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+
+                <div class="item-card">
+                    <span class="item-icon">🗝️</span>
+                    <div class="item-title">1x Turan Kasa Anahtarı</div>
+                    <div class="item-desc">Spawndaki Turan Kasasından nadir eşyalar ve kazma çıkar!</div>
+                    <div class="price-tag">5 Stek Seviye 1 Para (320 Adet)</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="anahtar_turan">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+
+                <div class="item-card">
+                    <span class="item-icon">🌟</span>
+                    <div class="item-title">1x VIP Kasa Anahtarı</div>
+                    <div class="item-desc">Spawndaki VIP Kasasından VIP Kılıcı ve 7 Günlük VIP çıkar!</div>
+                    <div class="price-tag">15 Adet Seviye 3 Para</div>
+                    <form method="POST" action="/satin-al">
+                        <input type="hidden" name="urun" value="anahtar_vip">
+                        <button type="submit" class="btn">ENVANTERDEN SATIN AL</button>
+                    </form>
+                </div>
+            </div>
+        `}
+    </div>
+
+    <!-- 3. SEKME: GUNLUK OY (SADECE GIRIS YAPAN HESAP OY VEREBILIR) -->
+    <div id="sec-oy" class="tab-section ${aktifSekme === 'oy' ? 'active' : ''}">
+        ${!kullanici ? `
+            <div class="lock-box">
+                <div style="font-size:48px; margin-bottom:12px;">🎁</div>
+                <h2 style="margin-bottom:10px;">Oy Vermek İçin Giriş Yap!</h2>
+                <p style="color:#94a3b8; margin-bottom:22px;">Her hesap 24 saatte sadece 1 kez kendi adına oy verip <b>1x Vote Kasa Anahtarı + 10x Seviye 1 Para</b> alabilir.</p>
+                <button class="btn" style="max-width:240px;" onclick="openTab('hesap')">GİRİŞ YAP / KAYIT OL</button>
+            </div>
+        ` : `
+            <div class="card" style="text-align:center;">
+                <div style="font-size:50px; margin-bottom:10px;">🗝️</div>
+                <h2>Günlük Oy Ödülü</h2>
+                <p style="color:#94a3b8; margin:12px 0 24px;">Merhaba <b>${kullanici}</b>! Aşağıdaki butona basarak günlük oyunu kullan ve envanterine anında <b>1x Vote Kasa Anahtarı + 10x Seviye 1 Para</b> kazan!</p>
+                <form method="POST" action="/oyver">
+                    <button type="submit" class="btn">OY VER VE ÖDÜLÜ HESABIMA GÖNDER</button>
+                </form>
+            </div>
+        `}
+    </div>
+
+    <!-- 4. SEKME: GIRIS / KAYIT & PROFIL -->
+    <div id="sec-hesap" class="tab-section ${aktifSekme === 'hesap' ? 'active' : ''}">
+        <div class="card">
+            ${!kullanici ? `
+                <h2 style="text-align:center; margin-bottom:6px;">🔐 Oyuncu Portalı</h2>
+                <p style="text-align:center; color:#94a3b8; font-size:14px; margin-bottom:20px;">Oyunda <b>/sitekayit &lt;şifre&gt;</b> yazdıysan Giriş Yap, ilk kez geliyorsan Kayıt Ol!</p>
+                <div class="sub-tabs">
+                    <button type="button" class="s-btn active" onclick="switchAuth('login', this)">Giriş Yap</button>
+                    <button type="button" class="s-btn" onclick="switchAuth('register', this)">Kayıt Ol</button>
+                </div>
+
+                <form id="f-login" method="POST" action="/giris">
+                    <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
+                    <input type="password" name="sifre" placeholder="Şifren" required>
+                    <button type="submit" class="btn btn-blue">HESABA GİRİŞ YAP</button>
+                </form>
+
+                <form id="f-register" method="POST" action="/kayit" style="display:none;">
+                    <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
+                    <input type="email" name="email" placeholder="E-Posta Adresin (İsteğe Bağlı)">
+                    <input type="password" name="sifre" placeholder="Şifre Belirle (En az 5 karakter)" required minlength="5">
+                    <button type="submit" class="btn">KAYIT OL VE AUTHME İLE EŞLEŞTİR</button>
+                </form>
+            ` : `
+                <div style="display:flex; align-items:center; gap:16px; background:rgba(0,0,0,0.4); padding:16px; border-radius:16px; margin-bottom:20px;">
+                    <img src="https://mc-heads.net/avatar/${kullanici}/80" style="width:60px; height:60px; border-radius:12px; border:2px solid var(--gold);">
+                    <div>
+                        <h3 style="color:var(--gold-light); font-size:20px;">${kullanici}</h3>
+                        <p style="font-size:13px; color:#94a3b8;">E-Posta: <b style="color:#fff;">${uData?.email || 'Eklenmemiş'}</b></p>
+                    </div>
+                </div>
+                <form method="POST" action="/guncelle">
+                    <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:6px;">E-POSTA ADRESİ EKLE / GÜNCELLE</label>
+                    <input type="email" name="email" placeholder="ornek@gmail.com" value="${uData?.email || ''}">
+                    <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:6px;">YENİ ŞİFRE (OYUNDAKİ AUTHME ŞİFREN DE DEĞİŞİR)</label>
+                    <input type="password" name="yenisifre" placeholder="Değiştirmek istemiyorsan boş bırak" minlength="5">
+                    <button type="submit" class="btn btn-blue">BİLGİLERİ GÜNCELLE</button>
+                </form>
+                <form method="POST" action="/cikis">
+                    <button type="submit" class="btn btn-red">GÜVENLİ ÇIKIŞ YAP</button>
+                </form>
+            `}
+        </div>
+    </div>
+
     <script>
-        function acSekme(id, btn) {
-            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-            document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
-            document.getElementById('sec-' + id).classList.add('active');
-            if (btn) btn.classList.add('active');
+        function openTab(tabName) {
+            document.querySelectorAll('.tab-section').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+            document.getElementById('sec-' + tabName).classList.add('active');
+            document.getElementById('btn-' + tabName).classList.add('active');
         }
-        function formDegis(tur) {
-            document.getElementById('fGiris').style.display = tur === 'giris' ? 'block' : 'none';
-            document.getElementById('fKayit').style.display = tur === 'kayit' ? 'block' : 'none';
-            document.getElementById('btnTabGiris').style.opacity = tur === 'giris' ? '1' : '0.6';
-            document.getElementById('btnTabKayit').style.opacity = tur === 'kayit' ? '1' : '0.6';
+        function switchAuth(type, btn) {
+            document.querySelectorAll('.s-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById('f-login').style.display = type === 'login' ? 'block' : 'none';
+            document.getElementById('f-register').style.display = type === 'register' ? 'block' : 'none';
         }
         function copyIP() {
             navigator.clipboard.writeText("${SERVER_DOMAIN}");
-            const lbl = document.getElementById("copyLbl");
-            lbl.innerText = "KOPYALANDI! ✔";
-            lbl.style.background = "#10b981"; lbl.style.color = "#fff";
-            setTimeout(() => { lbl.innerText = "IP KOPYALA"; lbl.style.background = "#f59e0b"; lbl.style.color = "#000"; }, 2000);
+            const el = document.getElementById("copyTxt");
+            el.innerText = "KOPYALANDI! ✔";
+            el.style.background = "#10b981";
+            el.style.color = "#fff";
+            setTimeout(() => { el.innerText = "IP KOPYALA"; el.style.background = "#f59e0b"; el.style.color = "#000"; }, 2000);
         }
 
         // Altin Parcacik Animasyonu
@@ -403,7 +396,7 @@ function renderHTML(kullanici = null, bildirim = null, aktifSekme = 'ana') {
         canvas.width = window.innerWidth; canvas.height = window.innerHeight;
         let pts = Array.from({length: 45}, () => ({
             x: Math.random() * canvas.width, y: Math.random() * canvas.height,
-            r: Math.random() * 2.2 + 0.5, dx: (Math.random() - 0.5) * 0.4, dy: -Math.random() * 0.6 - 0.2
+            r: Math.random() * 2.2 + 0.6, dx: (Math.random() - 0.5) * 0.4, dy: -Math.random() * 0.6 - 0.2
         }));
         function anim() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -432,7 +425,7 @@ function parseBody(req) {
 
 function getCookieUser(req) {
     const cookie = req.headers.cookie || '';
-    const match = cookie.match(/turan_token=([a-zA-Z0-9]+)/);
+    const match = cookie.match(/turan_session=([a-zA-Z0-9]+)/);
     return match ? oturumlar.get(match[1]) : null;
 }
 
@@ -442,125 +435,113 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST') {
         const data = await parseBody(req);
 
-        // 1. GIRIS YAPMA (Hem site hafizasini hem oyun ici Skript/AuthMe sifresini kontrol eder)
+        // 1. GIRIS YAPMA (Hem site hafizasini hem oyun ici /sitekayit sifresini kontrol eder)
         if (req.url === '/giris') {
             const nick = (data.nick || '').trim();
             const sifre = (data.sifre || '').trim();
-            if (!/^[a-zA-Z0-9_]{3,16}$/.test(nick)) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Geçersiz kullanıcı adı!' }, 'hesap'));
-            }
             const key = nick.toLowerCase();
-            const u = kullanicilar.get(key);
-            let dogrulandi = false;
+            let u = kullanicilar.get(key);
 
             if (u && u.sifre === sifre) {
-                dogrulandi = true;
-            } else {
-                const rconRes = await sendRconCommand(`sitekontrol ${nick} ${sifre}`);
-                if (rconRes.includes("SITE_OK") || rconRes.toLowerCase().includes("valid") || rconRes.toLowerCase().includes("correct")) {
-                    dogrulandi = true;
-                    kullanicilar.set(key, { ...(u || {}), nick, sifre });
-                }
+                const token = crypto.randomBytes(16).toString('hex');
+                oturumlar.set(token, u.nick);
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_session=${token}; Path=/; HttpOnly` });
+                return res.end(renderHTML(u.nick, { tip: 'basari', mesaj: `Hoş geldin ${u.nick}!` }, 'anasayfa'));
             }
 
-            if (!dogrulandi) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Şifre hatalı! İlk kez giriyorsan oyunda /sitekayit <şifre> yaz veya Kayıt Ol sekmesini kullan.' }, 'hesap'));
+            // Eger hafizada yoksa oyundaki /sitekayit sifresini RCON ile sor
+            const kontrol = await sendRconCommand(`sitekontrol ${nick} ${sifre}`);
+            if (kontrol.includes("OK_GIRIS")) {
+                u = { nick, sifre, email: '', sonOy: 0 };
+                kullanicilar.set(key, u);
+                const token = crypto.randomBytes(16).toString('hex');
+                oturumlar.set(token, nick);
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_session=${token}; Path=/; HttpOnly` });
+                return res.end(renderHTML(nick, { tip: 'basari', mesaj: `Oyun hesabınla giriş yaptın, hoş geldin ${nick}!` }, 'anasayfa'));
             }
 
-            const token = crypto.randomBytes(16).toString('hex');
-            oturumlar.set(token, nick);
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_token=${token}; Path=/; HttpOnly` });
-            return res.end(renderHTML(nick, { tip: 'basari', mesaj: `Hoş geldin ${nick}! Hesabın doğrulandı.` }, 'ana'));
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Kullanıcı adı veya şifre hatalı! (Oyunda /sitekayit <şifre> yazabilir veya Kayıt Ol sekmesini kullanabilirsin).' }, 'hesap'));
         }
 
-        // 2. KAYIT OLMA / ESLESTIRME
+        // 2. KAYIT OLMA (AuthMe + Site Sifresini Eslestirir)
         if (req.url === '/kayit') {
             const nick = (data.nick || '').trim();
             const sifre = (data.sifre || '').trim();
             if (!/^[a-zA-Z0-9_]{3,16}$/.test(nick) || sifre.length < 5) {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Kullanıcı adı geçersiz veya şifre 5 karakterden kısa!' }, 'hesap'));
+                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Geçersiz kullanıcı adı veya çok kısa şifre (en az 5 karakter)!' }, 'hesap'));
             }
             const key = nick.toLowerCase();
-            if (kullanicilar.has(key) && kullanicilar.get(key).sifre) {
+            if (kullanicilar.has(key)) {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
                 return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Bu hesap zaten kayıtlı! Giriş Yap sekmesini kullan.' }, 'hesap'));
             }
-            kullanicilar.set(key, { nick, sifre, email: (data.email || '').trim() });
-            await sendRconCommand(`sitesifredegis ${nick} ${sifre}`);
+            kullanicilar.set(key, { nick, sifre, email: (data.email || '').trim(), sonOy: 0 });
+            await sendRconCommand(`sitesifre ${nick} ${sifre}`);
 
             const token = crypto.randomBytes(16).toString('hex');
             oturumlar.set(token, nick);
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_token=${token}; Path=/; HttpOnly` });
-            return res.end(renderHTML(nick, { tip: 'basari', mesaj: 'Hesabın oluşturuldu ve oyundaki şifrenle eşleştirildi!' }, 'ana'));
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_session=${token}; Path=/; HttpOnly` });
+            return res.end(renderHTML(nick, { tip: 'basari', mesaj: 'Hesabın oluşturuldu ve oyundaki AuthMe şifrenle eşleştirildi!' }, 'anasayfa'));
         }
 
-        // 3. E-POSTA VE SIFRE GUNCELLEME (Sadece kendi oturumu icin)
+        // 3. E-POSTA VE SIFRE GUNCELLEME (Sadece kendi oturumu)
         if (req.url === '/guncelle' && aktifKullanici) {
             const key = aktifKullanici.toLowerCase();
-            const u = kullanicilar.get(key) || { nick: aktifKullanici };
+            const u = kullanicilar.get(key);
             if (data.email !== undefined) u.email = data.email.trim();
-            if (data.yenisifre && data.yenisifre.length >= 5) {
+            if (data.yenisifre && data.yenisifre.trim().length >= 5) {
                 u.sifre = data.yenisifre.trim();
-                await sendRconCommand(`sitesifredegis ${aktifKullanici} ${u.sifre}`);
+                await sendRconCommand(`sitesifre ${aktifKullanici} ${u.sifre}`);
             }
             kullanicilar.set(key, u);
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: 'E-posta ve oyun içi şifren başarıyla güncellendi!' }, 'hesap'));
+            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: 'Bilgilerin ve oyun içi AuthMe şifren güncellendi!' }, 'hesap'));
         }
 
-        // 4. KORUMALI OY VERME (Sadece giris yapan kendi hesabina alabilir, isim yazma kutusu kaldirildi!)
-        if (req.url === '/oyver') {
-            if (!aktifKullanici) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Oy vermek için önce kendi hesabına giriş yapmalısın!' }, 'hesap'));
-            }
+        // 4. GUNLUK OY VERME (Sadece giris yapan kendi hesabina alir)
+        if (req.url === '/oyver' && aktifKullanici) {
             const key = aktifKullanici.toLowerCase();
-            const u = kullanicilar.get(key) || { nick: aktifKullanici };
+            const u = kullanicilar.get(key);
             if (u.sonOy && (Date.now() - u.sonOy) < BEKLEME_SURESI) {
                 const saat = Math.ceil((BEKLEME_SURESI - (Date.now() - u.sonOy)) / 3600000);
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: `Zaten oy verdin! Tekrar almak için ${saat} saat beklemelisin.` }, 'vote'));
+                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: `Zaten oy verdin! Tekrar oy vermek için ${saat} saat beklemelisin.` }, 'oy'));
             }
             u.sonOy = Date.now();
             kullanicilar.set(key, u);
             await sendRconCommand(`oyverdi ${aktifKullanici}`);
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: `Tebrikler ${aktifKullanici}! 1x Vote Anahtarı + 10x Seviye 1 Para envanterine gönderildi!` }, 'vote'));
+            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: `Teşekkürler ${aktifKullanici}! 1x Vote Kasa Anahtarı ve 10x Seviye 1 Para envanterine gönderildi!` }, 'oy'));
         }
 
-        // 5. KORUMALI SITE MARKET SATIN ALMA (Sadece giris yapan kendi hesabinin envanterinden ceker)
-        if (req.url === '/satinal') {
-            if (!aktifKullanici) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Marketten ürün almak için önce giriş yapmalısın!' }, 'hesap'));
-            }
+        // 5. ENVANTER KONTROLLU SITE MARKET (Sadece kendi hesabinin envanterini kullanir)
+        if (req.url === '/satin-al' && aktifKullanici) {
             const urun = (data.urun || '').trim();
             const sonuc = await sendRconCommand(`sitemarket ${aktifKullanici} ${urun}`);
-
+            
             if (sonuc.includes("BASARILI")) {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: 'Satın alma başarılı! Para envanterinden alındı ve ürün hesabına tanımlandı.' }, 'market'));
+                return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: 'Satın alma başarılı! Paralar envanterinden alındı ve ödülün teslim edildi!' }, 'market'));
             } else if (sonuc.includes("OFFLINE")) {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: 'Satın almak için şu an Minecraft sunucusunda aktif (online) olmalısın!' }, 'market'));
+                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: 'Satın almak için şu an Minecraft sunucusunda aktif (çevrimiçi) olmalısın!' }, 'market'));
             } else {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: 'Envanterinde yeterli miktarda Turan Parası bulunmuyor!' }, 'market'));
+                return res.end(renderHTML(aktifKullanici, { tip: 'hata', mesaj: 'Envanterinde bu ürün için yeterli Seviye Parası bulunmuyor!' }, 'market'));
             }
         }
 
         // 6. CIKIS YAPMA
         if (req.url === '/cikis') {
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'turan_token=; Path=/; Max-Age=0' });
-            return res.end(renderHTML(null, { tip: 'basari', mesaj: 'Hesabından güvenli çıkış yapıldı.' }, 'ana'));
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'turan_session=; Path=/; Max-Age=0' });
+            return res.end(renderHTML(null, { tip: 'basari', mesaj: 'Hesabından güvenli çıkış yapıldı.' }, 'anasayfa'));
         }
     }
 
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(renderHTML(aktifKullanici));
+    res.end(renderHTML(aktifKullanici, null, 'anasayfa'));
 });
 
-server.listen(PORT, () => console.log(`TuranBoxPvP Guvenli Portal Aktif! Port: ${PORT}`));
+server.listen(PORT, () => console.log(`TuranBoxPvP Ultra OP Site Aktif! Port: ${PORT}`));
