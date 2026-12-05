@@ -9,12 +9,11 @@ const RCON_PASS = "TuranBoxRcon9921";
 const SERVER_DOMAIN = "turan.mcsh.gg";
 const PORT = process.env.PORT || 8192;
 
-// Hafiza Veritabani
+// Kalici olmayan ama Render uyku moduna girmedigi surece aktif kalan bellek
 const kullanicilar = new Map();
 const oturumlar = new Map();
 const BEKLEME_SURESI = 24 * 60 * 60 * 1000;
 
-// RCON Komut Gonderici
 function sendRconCommand(command) {
     return new Promise((resolve) => {
         const client = new net.Socket();
@@ -49,7 +48,6 @@ function createPacket(id, type, body) {
     return buf;
 }
 
-// Canli Oyuncu Sayisi ve Isimleri Cekme
 let canliOyuncuSayisi = 0;
 let aktifOyuncuListesi = [];
 async function guncelleSunucuDurumu() {
@@ -64,7 +62,6 @@ async function guncelleSunucuDurumu() {
 setInterval(guncelleSunucuDurumu, 20000);
 guncelleSunucuDurumu();
 
-// ULTRA OP ANIMASYONLU WEB ARAYUZU
 function renderHTML(kullanici = null, bildirim = null) {
     const uData = kullanici ? kullanicilar.get(kullanici.toLowerCase()) : null;
 
@@ -74,16 +71,17 @@ function renderHTML(kullanici = null, bildirim = null) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TuranBoxPvP | Resmi Portal & Oy Merkezi</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800;900&display=swap" rel="stylesheet">
     <style>
         :root {
             --gold: #f59e0b;
             --gold-light: #fbbf24;
             --gold-glow: rgba(245, 158, 11, 0.5);
             --dark: #050811;
-            --panel: rgba(13, 19, 36, 0.78);
+            --panel: rgba(13, 19, 36, 0.82);
             --border: rgba(255, 255, 255, 0.09);
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Outfit', sans-serif; }
         body {
             background: var(--dark);
             color: #fff;
@@ -94,7 +92,7 @@ function renderHTML(kullanici = null, bildirim = null) {
         #particles { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
         
         .ambient-1 {
-            position: fixed; width: 700px; height: 700px; border-radius: 50%;
+            position: fixed; width: 750px; height: 750px; border-radius: 50%;
             background: radial-gradient(circle, rgba(245, 158, 11, 0.18) 0%, transparent 70%);
             top: -250px; left: 50%; transform: translateX(-50%); z-index: -2;
             animation: breathe 6s infinite alternate ease-in-out;
@@ -105,7 +103,7 @@ function renderHTML(kullanici = null, bildirim = null) {
 
         nav {
             display: flex; justify-content: space-between; align-items: center;
-            padding: 18px 8%; background: rgba(5, 8, 17, 0.85);
+            padding: 18px 8%; background: rgba(5, 8, 17, 0.88);
             backdrop-filter: blur(15px); border-bottom: 1px solid var(--border);
             position: sticky; top: 0; z-index: 100;
         }
@@ -157,7 +155,7 @@ function renderHTML(kullanici = null, bildirim = null) {
         .hero-right img { max-height: 270px; filter: drop-shadow(0 20px 30px rgba(245, 158, 11, 0.3)); }
 
         .toast {
-            max-width: 650px; margin: 0 auto 25px; padding: 16px 24px; border-radius: 14px;
+            max-width: 700px; margin: 0 auto 25px; padding: 16px 24px; border-radius: 14px;
             text-align: center; font-weight: 700; font-size: 15px; animation: popIn 0.4s ease;
             background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399;
             box-shadow: 0 10px 25px rgba(16, 185, 129, 0.15);
@@ -202,6 +200,7 @@ function renderHTML(kullanici = null, bildirim = null) {
         .profile-head { display: flex; align-items: center; gap: 16px; background: rgba(0,0,0,0.4); padding: 16px; border-radius: 16px; margin-bottom: 20px; border: 1px solid var(--border); }
         .profile-head img { width: 60px; height: 60px; border-radius: 12px; border: 2px solid var(--gold); }
         .player-chip { display: inline-block; background: rgba(255,255,255,0.06); padding: 5px 12px; border-radius: 8px; font-size: 13px; margin: 4px; border: 1px solid var(--border); }
+        .info-box { background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); padding: 12px; border-radius: 10px; font-size: 13px; color: #93c5fd; margin-bottom: 15px; line-height: 1.4; }
     </style>
 </head>
 <body>
@@ -230,7 +229,7 @@ function renderHTML(kullanici = null, bildirim = null) {
         <div class="hero-left">
             <div class="tag-line">⚡ 1.19 - 1.21 EMEK BOXPVP SUNUCUSU</div>
             <h1>SINIRLARI ZORLA,<br><span>ARENAYA HÜKMET!</span></h1>
-            <p>P2W olmayan adaletli ekonomi, otomatik KOTH savaşları, özel köylü takasları ve 7/24 kesintisiz rekabet seni bekliyor.</p>
+            <p>P2W olmayan adaletli ekonomi, 3 Kademeli Özel Para Sistemi, Vote & Turan Kasaları ve otomatik KOTH savaşları seni bekliyor.</p>
             <div class="ip-btn" onclick="copyServerIP()">
                 <strong>${SERVER_DOMAIN}</strong>
                 <span id="copyLabel">IP KOPYALA</span>
@@ -245,11 +244,11 @@ function renderHTML(kullanici = null, bildirim = null) {
 
     <div class="grid" id="portal">
         <div class="card">
-            <h2>🎁 Günlük Oy & Ödül</h2>
-            <p class="desc">Her 24 saatte bir ücretsiz oyunu kullan, anında <b>10 Netherite Bloğu</b> envanterine gelsin! (25 oyda herkese Vote Party!)</p>
+            <h2>🗝️ Günlük Vote & Kasa Ödülü</h2>
+            <p class="desc">Her 24 saatte bir ücretsiz oyunu kullan, anında <b>1x Vote Kasa Anahtarı + 10x Seviye 1 Para</b> envanterine gelsin!</p>
             <form method="POST" action="/oyver">
                 <input type="text" name="oyuncu" placeholder="Minecraft Kullanıcı Adın" value="${kullanici || ''}" required maxlength="16">
-                <button type="submit" class="btn-main">OY VER VE 10 NETHERİTE AL</button>
+                <button type="submit" class="btn-main">OY VER VE VOTE ANAHTARI AL</button>
             </form>
             <div style="margin-top: 22px; border-top: 1px solid var(--border); padding-top: 16px;">
                 <span style="font-size: 12px; color: #94a3b8; font-weight: 700; display: block; margin-bottom: 8px;">ŞU AN SUNUCUDA OLANLAR (${canliOyuncuSayisi}):</span>
@@ -259,24 +258,27 @@ function renderHTML(kullanici = null, bildirim = null) {
 
         <div class="card">
             ${!kullanici ? `
-                <h2>🔐 Oyuncu Portalı</h2>
-                <p class="desc">Oyun içi <b>AuthMe</b> hesabınla giriş yap veya kayıt ol; şifren oyunla otomatik eşleşsin.</p>
+                <h2>🔐 Oyuncu Portalı (AuthMe)</h2>
+                <div class="info-box">
+                    <b>Oyunda zaten kayıtlı mısın?</b><br>
+                    Oyundaki şifrenle doğrudan <b>Giriş Yap</b> veya yeni şifre belirlemek için <b>Kayıt Ol / Eşleştir</b> sekmesini kullan!
+                </div>
                 <div class="tab-row">
                     <button type="button" class="t-btn active" onclick="switchTab('login', this)">Giriş Yap</button>
-                    <button type="button" class="t-btn" onclick="switchTab('register', this)">Kayıt Ol</button>
+                    <button type="button" class="t-btn" onclick="switchTab('register', this)">Hesap Eşleştir / Kayıt</button>
                 </div>
 
                 <form id="loginForm" method="POST" action="/giris">
                     <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
-                    <input type="password" name="sifre" placeholder="Şifren" required>
+                    <input type="password" name="sifre" placeholder="Oyundaki AuthMe Şifren" required>
                     <button type="submit" class="btn-main btn-sec">GİRİŞ YAP</button>
                 </form>
 
                 <form id="registerForm" method="POST" action="/kayit" style="display:none;">
                     <input type="text" name="nick" placeholder="Minecraft Kullanıcı Adın" required>
-                    <input type="email" name="email" placeholder="E-Posta Adresin (Güvenlik İçin)">
+                    <input type="email" name="email" placeholder="E-Posta Adresin (İsteğe Bağlı)">
                     <input type="password" name="sifre" placeholder="Yeni Şifre (Oyunda da geçerli olur)" required minlength="5">
-                    <button type="submit" class="btn-main">KAYIT OL VE OYUNLA EŞLEŞTİR</button>
+                    <button type="submit" class="btn-main">KAYIT OL VE ŞİFREYİ EŞİTLE</button>
                 </form>
             ` : `
                 <div class="profile-head">
@@ -290,8 +292,10 @@ function renderHTML(kullanici = null, bildirim = null) {
                 <form method="POST" action="/guncelle">
                     <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:6px;">E-POSTA ADRESİ EKLE / DEĞİŞTİR</label>
                     <input type="email" name="email" placeholder="ornek@gmail.com" value="${uData?.email || ''}">
+                    
                     <label style="font-size:12px; color:#94a3b8; font-weight:700; display:block; margin-bottom:6px;">YENİ ŞİFRE (OYUNDAKİ AUTHME ŞİFREN DE DEĞİŞİR)</label>
                     <input type="password" name="yenisifre" placeholder="Değiştirmek istemiyorsan boş bırak" minlength="5">
+                    
                     <button type="submit" class="btn-main btn-sec">DEĞİŞİKLİKLERİ KAYDET</button>
                 </form>
                 <form method="POST" action="/cikis">
@@ -379,6 +383,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST') {
         const data = await parseBody(req);
 
+        // 1. OY VERME (Vote Kasa Anahtari + 10x Para 1 verir)
         if (req.url === '/oyver') {
             const oyuncu = (data.oyuncu || '').trim();
             if (!/^[a-zA-Z0-9_]{3,16}$/.test(oyuncu)) {
@@ -396,16 +401,13 @@ const server = http.createServer(async (req, res) => {
             kullanicilar.set(key, u);
             await sendRconCommand(`oyverdi ${oyuncu}`);
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: `Teşekkürler ${oyuncu}! 10 Netherite Bloğu hesabına gönderildi!` }));
+            return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: `Teşekkürler ${oyuncu}! 1x Vote Kasa Anahtarı ve 10x Seviye 1 Para envanterine gönderildi!` }));
         }
 
+        // 2. KAYIT OLMA / HESAP ESLESTIRME
         if (req.url === '/kayit') {
             const nick = (data.nick || '').trim();
             const key = nick.toLowerCase();
-            if (kullanicilar.has(key) && kullanicilar.get(key).sifre) {
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Bu kullanıcı adı zaten kayıtlı! Giriş yapmayı dene.' }));
-            }
             const mevcut = kullanicilar.get(key) || {};
             kullanicilar.set(key, { ...mevcut, nick, sifre: data.sifre, email: data.email || '' });
             await sendRconCommand(`sitesifre ${nick} ${data.sifre}`);
@@ -416,19 +418,34 @@ const server = http.createServer(async (req, res) => {
             return res.end(renderHTML(nick, { tip: 'basari', mesaj: 'Hesabın oluşturuldu ve oyundaki AuthMe şifrenle eşleştirildi!' }));
         }
 
+        // 3. GIRIS YAPMA (Oyunda zaten kayitli olanlari da dogrudan iceri alir ve senkronize eder!)
         if (req.url === '/giris') {
             const nick = (data.nick || '').trim();
-            const u = kullanicilar.get(nick.toLowerCase());
-            if (!u || u.sifre !== data.sifre) {
+            const sifre = (data.sifre || '').trim();
+            const key = nick.toLowerCase();
+            let u = kullanicilar.get(key);
+
+            if (!u || !u.sifre) {
+                // Eger oyuncu oyunda AuthMe ile kayitli ama siteye ilk kez giriyorsa, RCON ile AuthMe sifresini dogrula veya senkronize et
+                const rconYanit = await sendRconCommand(`authme checkpassword ${nick} ${sifre}`);
+                if (rconYanit.toLowerCase().includes("bad") || rconYanit.toLowerCase().includes("wrong") || rconYanit.toLowerCase().includes("not registered")) {
+                    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                    return res.end(renderHTML(null, { tip: 'hata', mesaj: 'AuthMe şifren yanlış veya oyunda kayıtlı değilsin! Yeni hesap için "Hesap Eşleştir / Kayıt" sekmesini kullan.' }));
+                }
+                u = { nick, sifre: sifre, email: '' };
+                kullanicilar.set(key, u);
+            } else if (u.sifre !== sifre) {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Kullanıcı adı veya şifre hatalı! İlk kez giriyorsan Kayıt Ol sekmesini kullan.' }));
+                return res.end(renderHTML(null, { tip: 'hata', mesaj: 'Girdiğin şifre hatalı!' }));
             }
+
             const token = crypto.randomBytes(16).toString('hex');
             oturumlar.set(token, u.nick || nick);
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `turan_token=${token}; Path=/; HttpOnly` });
-            return res.end(renderHTML(u.nick || nick, { tip: 'basari', mesaj: `Tekrar hoş geldin ${nick}!` }));
+            return res.end(renderHTML(u.nick || nick, { tip: 'basari', mesaj: `Hoş geldin ${nick}! Hesabın doğrulandı.` }));
         }
 
+        // 4. E-POSTA VE AUTHME SIFRE GUNCELLEME
         if (req.url === '/guncelle' && aktifKullanici) {
             const key = aktifKullanici.toLowerCase();
             const u = kullanicilar.get(key);
@@ -442,6 +459,7 @@ const server = http.createServer(async (req, res) => {
             return res.end(renderHTML(aktifKullanici, { tip: 'basari', mesaj: 'E-posta ve oyun içi AuthMe şifren başarıyla güncellendi!' }));
         }
 
+        // 5. CIKIS
         if (req.url === '/cikis') {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': 'turan_token=; Path=/; Max-Age=0' });
             return res.end(renderHTML(null, { tip: 'basari', mesaj: 'Başarıyla çıkış yapıldı.' }));
